@@ -47,7 +47,10 @@ use tokio::{
         UnboundedSender,
     },
     task::JoinHandle,
-    time::interval,
+    time::{
+        MissedTickBehavior,
+        interval,
+    },
 };
 use tokio_util::sync::CancellationToken;
 use tracing::error;
@@ -139,6 +142,12 @@ impl Tui {
         let mut event_stream = EventStream::new();
         let mut tick_interval = interval(Duration::from_secs_f64(1.0 / tick_rate));
         let mut render_interval = interval(Duration::from_secs_f64(1.0 / frame_rate));
+        // The default `Burst` behavior replays every missed tick back-to-back,
+        // so a stall would be followed by a flood of ticks/frames that stalls
+        // the app further. Neither is worth catching up on: a late tick should
+        // just run late, and a missed frame is a frame nobody saw.
+        tick_interval.set_missed_tick_behavior(MissedTickBehavior::Delay);
+        render_interval.set_missed_tick_behavior(MissedTickBehavior::Skip);
 
         // if this fails, then it's likely a bug in the calling code
         event_tx

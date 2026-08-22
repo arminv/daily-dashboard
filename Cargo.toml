@@ -70,3 +70,11 @@ image = { version = "0.25", default-features = false, features = [
 [build-dependencies]
 anyhow = "1.0.104"
 vergen-gix = { version = "10", features = ["build", "cargo"] }
+
+# Nearly all of a frame is spent inside dependencies (ratatui's buffer/grapheme
+# handling, `image` decoding), which run several times slower unoptimized —
+# enough to make `cargo run` feel like the app has a performance problem.
+# Optimize the dependencies while leaving this crate unoptimized so incremental
+# rebuilds stay fast. Dependencies are only rebuilt once.
+[profile.dev.package."*"]
+opt-level = 3

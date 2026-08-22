@@ -89,15 +89,17 @@ impl FpsCounter {
 
 impl Component for FpsCounter {
     fn update(&mut self, action: Action) -> Result<Option<Action>> {
-        match action {
-            Action::Tick => self.app_tick()?,
-            Action::Render => self.render_tick()?,
-            _ => {}
-        };
+        if action == Action::Tick {
+            self.app_tick()?;
+        }
         Ok(None)
     }
 
+    /// Frames are counted here rather than on `Action::Render` because the app
+    /// skips the draw when nothing changed, so counting frame slots would just
+    /// report the configured frame rate back.
     fn draw(&mut self, frame: &mut Frame, area: Rect) -> Result<()> {
+        self.render_tick()?;
         let [top, _] = Layout::vertical([Constraint::Length(1), Constraint::Min(0)]).areas(area);
         let message = format!(
             "{:.2} ticks/sec, {:.2} FPS",

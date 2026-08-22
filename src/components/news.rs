@@ -238,14 +238,23 @@ impl Component for News {
                 );
             }
             LoadingStatus::Loaded => {
-                let last_updated = news_state
-                    .last_updated_at
+                // Split the guard into disjoint field borrows so the rows can
+                // borrow the article strings while `table_state` is borrowed
+                // mutably for the stateful render.
+                let NewsState {
+                    news_articles,
+                    last_updated_at,
+                    table_state,
+                    ..
+                } = &mut *news_state;
+
+                let last_updated = last_updated_at
                     .map(|dt| dt.format("%H:%M").to_string())
                     .unwrap_or_else(|| "Unknown".to_string());
 
                 let title = format!(
                     "📰 News ({} articles) · Updated: {}",
-                    news_state.news_articles.len(),
+                    news_articles.len(),
                     last_updated
                 );
 
@@ -266,26 +275,18 @@ impl Component for News {
                 .style(Style::default().fg(Color::Yellow))
                 .height(1);
 
-                let selected = news_state.table_state.selected();
-                let rows: Vec<Row> = news_state
-                    .news_articles
-                    .iter()
-                    .enumerate()
-                    .map(|(idx, article)| {
-                        let fg = if selected == Some(idx) {
-                            Color::Black
-                        } else {
-                            Color::White
-                        };
-                        Row::new(vec![
-                            Cell::from(article.title.clone()),
-                            Cell::from(article.source.clone()),
-                            Cell::from(article.category.clone()),
-                        ])
-                        .style(Style::default().fg(fg))
-                        .height(1)
-                    })
-                    .collect();
+                // Borrow the article text instead of cloning it: this runs on
+                // every frame, and cloning 3 strings per article made the news
+                // table the single most expensive thing the app does.
+                let rows = news_articles.iter().map(|article| {
+                    Row::new([
+                        Cell::from(article.title.as_str()),
+                        Cell::from(article.source.as_str()),
+                        Cell::from(article.category.as_str()),
+                    ])
+                    .style(Style::default().fg(Color::White))
+                    .height(1)
+                });
                 let table = Table::new(
                     rows,
                     [
@@ -298,10 +299,10 @@ impl Component for News {
                 .block(theme::panel_block(
                     Line::from(title).centered().style(Style::default().dim()),
                 ))
-                .row_highlight_style(Style::default().bg(Color::White))
+                .row_highlight_style(Style::default().fg(Color::Black).bg(Color::White))
                 .highlight_symbol("📌 ");
 
-                frame.render_stateful_widget(table, area, &mut news_state.table_state);
+                frame.render_stateful_widget(table, area, table_state);
             }
         }
         Ok(())

@@ -126,6 +126,16 @@ impl Component for Dashboard {
         &mut self,
         event: Option<crate::tui::Event>,
     ) -> Result<Option<crate::action::Action>> {
+        // Only input events can be consumed by a child, so skip both
+        // component-list passes for the tick and frame-clock events that make
+        // up the bulk of the ~64 events per second.
+        if !matches!(
+            event,
+            Some(crate::tui::Event::Key(_) | crate::tui::Event::Mouse(_))
+        ) {
+            return Ok(None);
+        }
+
         for component in self.components() {
             if component.is_capturing_input() && component.handle_events(event.clone())?.is_some() {
                 return Ok(None);
