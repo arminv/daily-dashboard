@@ -46,22 +46,22 @@ cargo test -- --ignored
 
 ## Source Map
 
-| File                  | Responsibility                                                                                                                                                                                          |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `src/main.rs`         | Entry point: error/logging init, CLI parse, run `App`. Declares all top-level modules.                                                                                                                  |
+| File                  | Responsibility                                                                                                                                                                                                                         |
+| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/main.rs`         | Entry point: error/logging init, CLI parse, run `App`. Declares all top-level modules.                                                                                                                                                 |
 | `src/app.rs`          | `App`: owns the event loop, config, the single `Dashboard`, the action channel, and the `needs_render` dirty flag. Defines `Mode` and `LoadingStatus` (including shared fetch-schedule helpers `is_fetch_due` / `begin_fetch_if_due`). |
-| `src/tui.rs`          | Wraps ratatui/crossterm; runs a background event loop (tick, render, key, mouse, resize) over an mpsc channel.                                                                                          |
-| `src/action.rs`       | The `Action` enum (Tick, Render, Resize, Quit, Suspend, Resume, Error, …).                                                                                                                              |
-| `src/dashboard.rs`    | The only top-level `Component` registered in `App`. Owns and lays out all widgets.                                                                                                                      |
-| `src/components.rs`   | The `Component` trait and the widget submodule declarations.                                                                                                                                            |
-| `src/components/*.rs` | The widgets: `calendar`, `greeting`, `weather`, `picture_frame`, `wikipedia`, `inspiration`, `dictionary`, `news`, `fps` (opt-in via `DAILY_DASHBOARD_SHOW_FPS`).                                       |
-| `src/http.rs`         | Shared `reqwest::Client` + `get_json` / `get_text` / `get_bytes_redirected` helpers used by every fetch.                                                                                                |
-| `src/theme.rs`        | Centralized border/title/color styles (`panel_block`, `panel_block_colored`, `frame_block`, `render_status_panel`, `status_paragraph`, `ACCENT`/`LOADING`/`ERROR`/`HINT`).                              |
-| `src/config.rs`       | Layered config loading + keybinding/style parsing.                                                                                                                                                      |
-| `src/cli.rs`          | `clap` CLI definition (`--tick-rate`, `--frame-rate`).                                                                                                                                                  |
-| `src/errors.rs`       | `color_eyre` hook + panic handler.                                                                                                                                                                      |
-| `src/logging.rs`      | `tracing` subscriber setup.                                                                                                                                                                             |
-| `src/tests/*.rs`      | Unit/render tests, included per-widget via `#[cfg(test)] #[path = "../tests/<name>.rs"] mod tests;`.                                                                                                    |
+| `src/tui.rs`          | Wraps ratatui/crossterm; runs a background event loop (tick, render, key, mouse, resize) over an mpsc channel.                                                                                                                         |
+| `src/action.rs`       | The `Action` enum (Tick, Render, Resize, Quit, Suspend, Resume, Error, …).                                                                                                                                                             |
+| `src/dashboard.rs`    | The only top-level `Component` registered in `App`. Owns and lays out all widgets.                                                                                                                                                     |
+| `src/components.rs`   | The `Component` trait and the widget submodule declarations.                                                                                                                                                                           |
+| `src/components/*.rs` | The widgets: `calendar`, `greeting`, `weather`, `picture_frame`, `wikipedia`, `inspiration`, `dictionary`, `news`, `fps` (opt-in via `DAILY_DASHBOARD_SHOW_FPS`).                                                                      |
+| `src/http.rs`         | Shared `reqwest::Client` + `get_json` / `get_text` / `get_bytes_redirected` helpers used by every fetch.                                                                                                                               |
+| `src/theme.rs`        | Centralized border/title/color styles (`panel_block`, `panel_block_colored`, `frame_block`, `render_status_panel`, `status_paragraph`, `ACCENT`/`LOADING`/`ERROR`/`HINT`).                                                             |
+| `src/config.rs`       | Layered config loading + keybinding/style parsing.                                                                                                                                                                                     |
+| `src/cli.rs`          | `clap` CLI definition (`--tick-rate`, `--frame-rate`).                                                                                                                                                                                 |
+| `src/errors.rs`       | `color_eyre` hook + panic handler.                                                                                                                                                                                                     |
+| `src/logging.rs`      | `tracing` subscriber setup.                                                                                                                                                                                                            |
+| `src/tests/*.rs`      | Unit/render tests, included per-widget via `#[cfg(test)] #[path = "../tests/<name>.rs"] mod tests;`.                                                                                                                                   |
 
 ## Architecture Overview
 
@@ -134,7 +134,7 @@ Greeting and Calendar no longer coordinate hardcoded offsets — the Dashboard o
 - Actions are defined in `src/action.rs` (Tick, Render, Resize, Quit, Suspend, Resume, Error, …).
 - Components communicate via `tokio::sync::mpsc` unbounded channels; the main loop in `src/app.rs` dispatches actions to `Dashboard`, which fans them out to children.
 - Configurable keybindings in `config.json5` map keys to actions per `Mode` (only `Home` exists).
-- **Rendering is dirty-gated.** `Event::Render` is only a frame clock: `App::render_if_dirty` draws when `needs_render` is set and otherwise returns immediately. `marks_frame_dirty` sets the flag for every event except `Render`, so a tick (widget state, clock) or any user input schedules exactly one draw, and queued frame slots coalesce into it. Idle cost is therefore one full draw per tick (~4/sec) instead of one per frame (60/sec), while input still repaints within a frame slot. This matters: the dashboard is nearly static, so 59 of every 60 frames used to diff to nothing (see **Performance** below). `Tui::event_loop` also sets `MissedTickBehavior` (`Delay` for ticks, `Skip` for frames) so a stall isn't followed by a replay of every missed tick.
+- **Rendering is dirty-gated.** `Event::Render` is only a frame clock: `App::render_if_dirty` draws when `needs_render` is set and otherwise returns immediately. `marks_frame_dirty` sets the flag for every event except `Render`, so a tick (widget state, clock) or any user input schedules exactly one draw, and queued frame slots coalesce into it. Idle cost is therefore one full draw per tick (~4/sec) instead of one per frame (60/sec), while input still repaints within a frame slot. This matters: the dashboard is nearly static, so 59 of every 60 frames used to diff to nothing (see **Performance** below).
 - **Event propagation:** `Dashboard::handle_events` returns early for anything that isn't a `Key`/`Mouse` event (no component reacts to the rest, and skipping spares two `components()` passes per tick and frame). It then first delivers events to components with `is_capturing_input()` (Dictionary / Wikipedia while editing), then to the rest. That way typing `/` in the Dictionary isn't stolen by Wikipedia's `/`-to-edit, while Wikipedia can still sit before Dictionary in `components()` so Esc-to-exit Wikipedia wins over Esc-to-edit Dictionary when neither (or Wikipedia) is capturing. Propagation **stops** as soon as one returns `Some(action)`. While any child is capturing, `App` also skips the config keymap for plain (unmodified) keys so typing `q` inserts the letter instead of firing Quit; Control/Alt chords (`Ctrl-c`, `Ctrl-d`, `Ctrl-z`) still apply.
 - **Two key paths:** global keys (`q`, `Ctrl-c`, `Ctrl-d`, `Ctrl-z`) go through the config keymap → `Action`. Widget-specific keys (News navigation, Dictionary/Wikipedia input) are handled directly in each widget's `handle_events` and bypass the keymap.
 
@@ -175,10 +175,10 @@ Greeting and Calendar no longer coordinate hardcoded offsets — the Dashboard o
 
 Idle CPU is the metric that matters — the app runs all day. Measured on an M-series Mac in a 203×51 terminal with every panel loaded:
 
-| build | before | after |
-| ------------------------- | ------ | ----- |
-| `cargo run` (dev) | 38.6% | 1.1% |
-| `cargo run --release` | 5.6% | 0.9% |
+| build                 | before | after |
+| --------------------- | ------ | ----- |
+| `cargo run` (dev)     | 38.6%  | 1.1%  |
+| `cargo run --release` | 5.6%   | 0.9%  |
 
 Three things got it there, and all three are load-bearing:
 

@@ -238,9 +238,6 @@ impl Component for News {
                 );
             }
             LoadingStatus::Loaded => {
-                // Split the guard into disjoint field borrows so the rows can
-                // borrow the article strings while `table_state` is borrowed
-                // mutably for the stateful render.
                 let NewsState {
                     news_articles,
                     last_updated_at,
@@ -275,9 +272,6 @@ impl Component for News {
                 .style(Style::default().fg(Color::Yellow))
                 .height(1);
 
-                // Borrow the article text instead of cloning it: this runs on
-                // every frame, and cloning 3 strings per article made the news
-                // table the single most expensive thing the app does.
                 let rows = news_articles.iter().map(|article| {
                     Row::new([
                         Cell::from(article.title.as_str()),
