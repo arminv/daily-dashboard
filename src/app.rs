@@ -36,6 +36,7 @@ pub struct App {
     dashboard: Dashboard,
     should_quit: bool,
     should_suspend: bool,
+    needs_render: bool,
     mode: Mode,
     last_tick_key_events: Vec<KeyEvent>,
     action_tx: mpsc::UnboundedSender<Action>,
@@ -112,6 +113,7 @@ impl App {
             dashboard: Dashboard::new(client),
             should_quit: false,
             should_suspend: false,
+            needs_render: true,
             config: Config::new()?,
             mode: Mode::Home,
             last_tick_key_events: Vec::new(),
@@ -158,6 +160,7 @@ impl App {
             return Ok(());
         };
         let action_tx = self.action_tx.clone();
+        self.needs_render |= marks_frame_dirty(&event);
 
         match event {
             Event::Quit => action_tx.send(Action::Quit)?,
@@ -172,7 +175,7 @@ impl App {
             _ => {}
         }
 
-        if let Some(action) = self.dashboard.handle_events(Some(event.clone()))? {
+        if let Some(action) = self.dashboard.handle_events(Some(event))? {
             action_tx.send(action)?;
         }
         Ok(())
@@ -215,9 +218,12 @@ impl App {
                 Action::Quit => self.should_quit = true,
                 Action::Suspend => self.should_suspend = true,
                 Action::Resume => self.should_suspend = false,
-                Action::ClearScreen => tui.terminal.clear()?,
+                Action::ClearScreen => {
+                    tui.terminal.clear()?;
+                    self.needs_render = true;
+                }
                 Action::Resize(w, h) => self.handle_resize(tui, w, h)?,
-                Action::Render => self.render(tui)?,
+                Action::Render => self.render_if_dirty(tui)?,
                 Action::Error(ref msg) => {
                     error!("{msg}");
                 }
@@ -237,7 +243,20 @@ impl App {
         Ok(())
     }
 
+    /// Draw only when something has changed since the last frame.
+    ///
+    /// `Action::Render` arrives at the frame rate (60/sec by default), but the
+    /// dashboard's content changes at most once per tick, so drawing on every
+    /// frame slot burns CPU rebuilding a frame that diffs to nothing.
+    fn render_if_dirty(&mut self, tui: &mut Tui) -> Result<()> {
+        if !self.needs_render {
+            return Ok(());
+        }
+        self.render(tui)
+    }
+
     fn render(&mut self, tui: &mut Tui) -> Result<()> {
+        self.needs_render = false;
         tui.draw(|frame| {
             let is_too_narrow = (frame.area().width as f64) < 20.0;
             if is_too_narrow {
@@ -252,6 +271,15 @@ impl App {
         })?;
         Ok(())
     }
+}
+
+/// Whether an event can change what is on screen, i.e. schedules a redraw.
+///
+/// `Render` is only the frame clock. Everything else either mutates widget
+/// state (`Tick` advances the clock and hands finished fetches to the widgets)
+/// or comes from the user, so it dirties the frame.
+fn marks_frame_dirty(event: &Event) -> bool {
+    !matches!(event, Event::Render)
 }
 
 /// Whether a key should run the config keymap.
